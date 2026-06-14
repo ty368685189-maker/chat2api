@@ -462,7 +462,11 @@ class AuthService:
             if not is_admin:
                 self._validate_quota_hierarchy(item)
             self._items.append(item)
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self._items.pop()
+                raise
             return self._public_item(item), raw_key
 
     def update_key(
@@ -514,7 +518,11 @@ class AuthService:
                         next_item[f"{kind}_unlimited"] = True
                     next_item["account_tier"] = "premium"
                 self._items[index] = next_item
-                self._save()
+                try:
+                    self._save()
+                except Exception:
+                    self._items[index] = item
+                    raise
                 return self._public_item(next_item)
         return None
 
@@ -566,6 +574,21 @@ class AuthService:
                     except Exception:
                         pass
                 return self._public_item(next_item)
+        return None
+
+    def get_raw_by_id(self, key_id: str) -> dict[str, object] | None:
+        """返回存储中的原始密钥记录快照。
+
+        只给上层做补偿回滚用，避免公开视图缺少 key_hash / key 之类字段。
+        """
+        normalized_id = self._clean(key_id)
+        if not normalized_id:
+            return None
+        with self._lock:
+            self._reload_locked()
+            for item in self._items:
+                if self._clean(item.get("id")) == normalized_id:
+                    return dict(item)
         return None
 
     def _consume_kinds_locked(
@@ -749,7 +772,11 @@ class AuthService:
                 next_item["key_hash"] = key_hash
                 next_item["key"] = raw_key
                 self._items[index] = next_item
-                self._save()
+                try:
+                    self._save()
+                except Exception:
+                    self._items[index] = item
+                    raise
                 return self._public_item(next_item), raw_key
         return None
 
@@ -767,7 +794,35 @@ class AuthService:
             ]
             if len(self._items) == before:
                 return False
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self._reload_locked()
+                raise
+            return True
+
+    def restore_key_record(self, record: dict[str, object]) -> bool:
+        """把一条已归档的原始密钥记录恢复回存储。
+
+        主要给上层做补偿回滚用，比如用户删除时先删了 key、后面用户记录保存失败。
+        """
+        normalized = self._normalize_item(record)
+        if normalized is None:
+            return False
+        with self._lock:
+            self._reload_locked()
+            normalized_id = self._clean(normalized.get("id"))
+            if not normalized_id:
+                return False
+            for item in self._items:
+                if self._clean(item.get("id")) == normalized_id:
+                    return False
+            self._items.append(normalized)
+            try:
+                self._save()
+            except Exception:
+                self._reload_locked()
+                raise
             return True
 
     def authenticate(self, raw_key: str) -> dict[str, object] | None:

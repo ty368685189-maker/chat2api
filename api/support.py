@@ -12,7 +12,10 @@ from services.protocol.conversation import normalize_image_resolution
 from utils.helper import split_image_model
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-WEB_DIST_DIR = BASE_DIR / "web_dist"
+WEB_DIST_DIRS = (
+    BASE_DIR / "web_dist",
+    BASE_DIR / "web" / "out",
+)
 PAID_PLAN_TYPES = ("Pro", "Plus", "Team")
 
 
@@ -205,28 +208,6 @@ def refund_user_chat_quota(identity: dict[str, object], amount: int = 1) -> None
         pass
 
 
-def sanitize_cpa_pool(pool: dict | None) -> dict | None:
-    if not isinstance(pool, dict):
-        return None
-    return {key: value for key, value in pool.items() if key != "secret_key"}
-
-
-def sanitize_cpa_pools(pools: list[dict]) -> list[dict]:
-    return [sanitized for pool in pools if (sanitized := sanitize_cpa_pool(pool)) is not None]
-
-
-def sanitize_sub2api_server(server: dict | None) -> dict | None:
-    if not isinstance(server, dict):
-        return None
-    sanitized = {key: value for key, value in server.items() if key not in {"password", "api_key"}}
-    sanitized["has_api_key"] = bool(str(server.get("api_key") or "").strip())
-    return sanitized
-
-
-def sanitize_sub2api_servers(servers: list[dict]) -> list[dict]:
-    return [sanitized for server in servers if (sanitized := sanitize_sub2api_server(server)) is not None]
-
-
 def start_limited_account_watcher(stop_event: Event) -> Thread:
     interval_seconds = config.refresh_account_interval_minute * 60
 
@@ -247,20 +228,21 @@ def start_limited_account_watcher(stop_event: Event) -> Thread:
 
 
 def resolve_web_asset(requested_path: str) -> Path | None:
-    if not WEB_DIST_DIR.exists():
-        return None
     clean_path = requested_path.strip("/")
-    base_dir = WEB_DIST_DIR.resolve()
-    candidates = [base_dir / "index.html"] if not clean_path else [
-        base_dir / Path(clean_path),
-        base_dir / clean_path / "index.html",
-        base_dir / f"{clean_path}.html",
-    ]
-    for candidate in candidates:
-        try:
-            candidate.resolve().relative_to(base_dir)
-        except ValueError:
+    for dist_dir in WEB_DIST_DIRS:
+        if not dist_dir.exists():
             continue
-        if candidate.is_file():
-            return candidate
+        base_dir = dist_dir.resolve()
+        candidates = [base_dir / "index.html"] if not clean_path else [
+            base_dir / Path(clean_path),
+            base_dir / clean_path / "index.html",
+            base_dir / f"{clean_path}.html",
+        ]
+        for candidate in candidates:
+            try:
+                candidate.resolve().relative_to(base_dir)
+            except ValueError:
+                continue
+            if candidate.is_file():
+                return candidate
     return None

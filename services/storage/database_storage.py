@@ -51,6 +51,22 @@ class ChatConversationModel(Base):
     data = Column(Text, nullable=False)
 
 
+class UserModel(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(255), unique=True, nullable=False, index=True)
+    data = Column(Text, nullable=False)
+
+
+class InviteCodeModel(Base):
+    __tablename__ = "invite_codes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(255), unique=True, nullable=False, index=True)
+    data = Column(Text, nullable=False)
+
+
 class DatabaseStorageBackend(StorageBackend):
     """数据库存储后端（支持 SQLite、PostgreSQL、MySQL 等）"""
 
@@ -106,7 +122,19 @@ class DatabaseStorageBackend(StorageBackend):
     def save_chat_conversations(self, items: list[dict[str, Any]]) -> None:
         self._save_rows(ChatConversationModel, items, "id", "conversation_id")
 
-    def _load_rows(self, model: type[AccountModel] | type[AuthKeyModel] | type[GalleryItemModel] | type[ChatConversationModel]) -> list[dict[str, Any]]:
+    def load_users(self) -> list[dict[str, Any]]:
+        return self._load_rows(UserModel)
+
+    def save_users(self, items: list[dict[str, Any]]) -> None:
+        self._save_rows(UserModel, items, "username")
+
+    def load_invite_codes(self) -> list[dict[str, Any]]:
+        return self._load_rows(InviteCodeModel)
+
+    def save_invite_codes(self, items: list[dict[str, Any]]) -> None:
+        self._save_rows(InviteCodeModel, items, "code")
+
+    def _load_rows(self, model: type[AccountModel] | type[AuthKeyModel] | type[GalleryItemModel] | type[ChatConversationModel] | type[UserModel] | type[InviteCodeModel]) -> list[dict[str, Any]]:
         session = self.Session()
         try:
             items = []
@@ -123,7 +151,7 @@ class DatabaseStorageBackend(StorageBackend):
 
     def _save_rows(
         self,
-        model: type[AccountModel] | type[AuthKeyModel] | type[GalleryItemModel] | type[ChatConversationModel],
+        model: type[AccountModel] | type[AuthKeyModel] | type[GalleryItemModel] | type[ChatConversationModel] | type[UserModel] | type[InviteCodeModel],
         items: list[dict[str, Any]],
         source_key: str,
         target_key: str | None = None,

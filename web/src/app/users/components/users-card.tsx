@@ -50,15 +50,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  createUserKey,
-  deleteUserKey,
-  fetchUserKeyPlaintext,
-  fetchUserKeys,
-  regenerateUserKey,
-  updateUserKey,
+  createAdminUser,
+  deleteAdminUser,
+  fetchAdminUsers,
+  updateAdminUserPassword,
+  updateAdminUserQuotas,
   type AccountTier,
   type UserKey,
-  type UserKeyCreatePayload,
+  type AdminUserCreatePayload,
   type UserKeyUpdatePayload,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -87,7 +86,7 @@ type QuotaMeta = {
 };
 
 type QuotaSharedPayloadKey = keyof Pick<
-  UserKeyCreatePayload,
+  AdminUserCreatePayload,
   | "image_daily_quota"
   | "image_daily_unlimited"
   | "image_monthly_quota"
@@ -289,7 +288,7 @@ function accountTierLabel(value?: string) {
   return value === "premium" ? "高级" : "普通";
 }
 
-export function UserKeysCard() {
+export function UsersCard() {
   const didLoadRef = useRef(false);
   const [items, setItemsState] = useState<UserKey[]>(() => cachedItems ?? []);
   const [isLoading, setIsLoading] = useState(() => cachedItems === null);
@@ -299,8 +298,8 @@ export function UserKeysCard() {
   const [pageSize, setPageSize] = useState<(typeof PAGE_SIZE_OPTIONS)[number]>("10");
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [customKey, setCustomKey] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [accountTier, setAccountTier] = useState<AccountTier>("free");
   const [createForm, setCreateForm] = useState<CreateFormState>(defaultCreateForm);
   const [isCreating, setIsCreating] = useState(false);
@@ -308,21 +307,24 @@ export function UserKeysCard() {
   const [revealedKey, setRevealedKey] = useState("");
   const [deletingItem, setDeletingItem] = useState<UserKey | null>(null);
   const [editingItem, setEditingItem] = useState<UserKey | null>(null);
-  const [editName, setEditName] = useState("");
+  const [editUsername, setEditName] = useState("");
   const [editKey, setEditKey] = useState("");
   const [editAccountTier, setEditAccountTier] = useState<AccountTier>("free");
   const [editForm, setEditForm] = useState<EditFormState | null>(null);
 
-  const setItems = (next: UserKey[]) => {
-    cachedItems = next;
-    setItemsState(next);
+  const setItems = (next: UserKey[] | ((current: UserKey[]) => UserKey[])) => {
+    setItemsState((current) => {
+      const resolved = typeof next === "function" ? next(current) : next;
+      cachedItems = resolved;
+      return resolved;
+    });
   };
 
   const load = async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const data = await fetchUserKeys();
-      setItems(data.items);
+      const data = await fetchAdminUsers();
+      setItems(data.data);
     } catch (error) {
       if (!silent) toast.error(error instanceof Error ? error.message : "加载用户密钥失败");
     } finally {
@@ -348,7 +350,7 @@ export function UserKeysCard() {
 
   const filteredItems = useMemo(() => {
     if (!debouncedQuery) return items;
-    return items.filter((item) => item.name.toLowerCase().includes(debouncedQuery));
+    return items.filter((item) => item.username.toLowerCase().includes(debouncedQuery));
   }, [items, debouncedQuery]);
 
   const pageCount = Math.max(1, Math.ceil(filteredItems.length / Number(pageSize)));
@@ -399,9 +401,9 @@ export function UserKeysCard() {
       toast.error(quotaError);
       return;
     }
-    const payload: UserKeyCreatePayload = { name: name.trim(), account_tier: accountTier };
-    const trimmedKey = customKey.trim();
-    if (trimmedKey) payload.key = trimmedKey;
+    const payload: AdminUserCreatePayload = { username: username.trim(), password: password, account_tier: accountTier };
+    if (!password) { toast.error('密码不能为空'); return; }
+    
     const view = payload as Record<string, unknown>;
     ALL_QUOTA_KINDS.forEach((meta) => {
       const conf = createForm[meta.kind];
@@ -410,14 +412,15 @@ export function UserKeysCard() {
     });
     setIsCreating(true);
     try {
-      const data = await createUserKey(payload);
-      setItems(data.items);
-      setRevealedKey(data.key);
-      setName("");
-      setCustomKey("");
+      const created = await createAdminUser(payload);
+      const { data: newData } = await fetchAdminUsers();
+      setItems(newData);
+      setUsername("");
+      setPassword("");
       setAccountTier("free");
       setCreateForm(defaultCreateForm());
       setIsDialogOpen(false);
+      setRevealedKey(created.data.bound_raw_key);
       toast.success("用户密钥已创建");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建用户密钥失败");
@@ -438,8 +441,8 @@ export function UserKeysCard() {
   const handleToggle = async (item: UserKey) => {
     setItemPending(item.id, true);
     try {
-      const data = await updateUserKey(item.id, { enabled: !item.enabled });
-      setItems(data.items);
+      const { data: updated } = await updateAdminUserQuotas(item.id, { enabled: !item.enabled });
+      setItems((current) => current.map((i) => (i.id === updated.id ? updated : i)));
       toast.success(item.enabled ? "用户密钥已禁用" : "用户密钥已启用");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "更新用户密钥失败");
@@ -453,8 +456,8 @@ export function UserKeysCard() {
     const item = deletingItem;
     setItemPending(item.id, true);
     try {
-      const data = await deleteUserKey(item.id);
-      setItems(data.items);
+      await deleteAdminUser(item.id);
+      setItems((current) => current.filter((i) => i.id !== item.id));
       setDeletingItem(null);
       toast.success("用户密钥已删除");
     } catch (error) {
@@ -466,7 +469,7 @@ export function UserKeysCard() {
 
   const openEditDialog = (item: UserKey) => {
     setEditingItem(item);
-    setEditName(item.name);
+    setEditName(item.username);
     setEditKey("");
     setEditAccountTier(item.account_tier ?? "free");
     setEditForm(buildEditForm(item));
@@ -482,12 +485,12 @@ export function UserKeysCard() {
   const handleEdit = async () => {
     if (!editingItem || !editForm) return;
     const item = editingItem;
-    const trimmedName = editName.trim();
+    const trimmedName = editUsername.trim();
     const trimmedKey = editKey.trim();
     const payload: UserKeyUpdatePayload = {};
     const view = payload as Record<string, unknown>;
-    if (trimmedName !== item.name) payload.name = trimmedName;
-    if (trimmedKey) payload.key = trimmedKey;
+    if (trimmedName !== item.username) payload.name = trimmedName;
+    
     if (editAccountTier !== (item.account_tier ?? "free")) payload.account_tier = editAccountTier;
 
     let quotaTouched = false;
@@ -577,8 +580,8 @@ export function UserKeysCard() {
 
     setItemPending(item.id, true);
     try {
-      const data = await updateUserKey(item.id, payload);
-      setItems(data.items);
+      const { data: updated } = await updateAdminUserQuotas(item.id, payload);
+      setItems((current) => current.map((i) => (i.id === updated.id ? updated : i)));
       closeEditDialog();
       toast.success("用户密钥已更新");
     } catch (error) {
@@ -679,10 +682,6 @@ export function UserKeysCard() {
                           onEdit={() => openEditDialog(item)}
                           onToggle={() => void handleToggle(item)}
                           onDelete={() => setDeletingItem(item)}
-                          onAfterRegenerate={(nextItems, newKey) => {
-                            setItems(nextItems);
-                            setRevealedKey(newKey);
-                          }}
                         />
                       ))}
                     </tbody>
@@ -785,8 +784,8 @@ export function UserKeysCard() {
         onOpenChange={(open) => {
           setIsDialogOpen(open);
           if (!open) {
-            setName("");
-            setCustomKey("");
+            setUsername("");
+            setPassword("");
             setAccountTier("free");
             setCreateForm(defaultCreateForm());
           }
@@ -812,26 +811,27 @@ export function UserKeysCard() {
                 <SectionHeading title="密钥档案" hint="名称用于后台识别；自定义密钥留空时自动生成。" />
                 <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
                   <div className="space-y-2">
-                    <label className="text-xs font-semibold tracking-wide text-stone-500 uppercase">名称</label>
+                    <label className="text-xs font-semibold tracking-wide text-stone-500 uppercase">用户名</label>
                     <Input
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                      placeholder="例如：设计同学 A、运营临时账号"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value)}
+                      placeholder="例如：user123"
                       className="h-12 rounded-2xl border-stone-200 bg-white shadow-none"
                     />
                   </div>
                   <AccountTierSelect value={accountTier} onChange={setAccountTier} />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold tracking-wide text-stone-500 uppercase">自定义密钥</label>
+                  <label className="text-xs font-semibold tracking-wide text-stone-500 uppercase">密码</label>
                   <Input
-                    value={customKey}
-                    onChange={(event) => setCustomKey(event.target.value)}
-                    placeholder="留空则自动生成，例如：sk-your-custom-user-key"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder="输入密码"
+                    type="password"
                     className="h-12 rounded-2xl border-stone-200 bg-white font-mono text-[13px] shadow-none"
                   />
                   <p className="text-xs leading-5 text-stone-500">
-                    填写后以该值创建；不能与管理员密钥或其他用户密钥重复。
+                    管理员强制设置密码，且不能与已有用户重复。
                   </p>
                 </div>
               </section>
@@ -932,7 +932,7 @@ export function UserKeysCard() {
                   <div className="space-y-2">
                     <label className="text-xs font-semibold tracking-wide text-stone-500 uppercase">名称</label>
                     <Input
-                      value={editName}
+                      value={editUsername}
                       onChange={(event) => setEditName(event.target.value)}
                       placeholder="例如：设计同学 A、运营临时账号"
                       className="h-12 rounded-2xl border-stone-200 bg-white shadow-none"
@@ -1011,84 +1011,37 @@ function KeyRow({
   onEdit,
   onToggle,
   onDelete,
-  onAfterRegenerate,
 }: {
   item: UserKey;
   pending: boolean;
   onEdit: () => void;
   onToggle: () => void;
   onDelete: () => void;
-  onAfterRegenerate: (items: UserKey[], newKey: string) => void;
 }) {
-  const [revealOpen, setRevealOpen] = useState(false);
-  const [revealLoading, setRevealLoading] = useState(false);
-  const [revealError, setRevealError] = useState("");
-  const [plaintext, setPlaintext] = useState("");
-  const [regenerating, setRegenerating] = useState(false);
-  const [keyInput, setKeyInput] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
-
-  const loadPlaintext = async () => {
-    setRevealLoading(true);
-    setRevealError("");
-    try {
-      const data = await fetchUserKeyPlaintext(item.id);
-      if (data.key_visible && data.key) {
-        setPlaintext(data.key);
-        setKeyInput(data.key);
-      } else {
-        setPlaintext("");
-        setKeyInput("");
-        setRevealError("这条是历史密钥，后端只存了哈希。改成你想要的值或直接点「生成新密钥」即可，旧密钥会立即失效。");
-      }
-    } catch (error) {
-      setRevealError(error instanceof Error ? error.message : "读取密钥失败");
-    } finally {
-      setRevealLoading(false);
-    }
-  };
-
-  const trimmedInput = keyInput.trim();
-  const useCustom = Boolean(trimmedInput) && trimmedInput !== plaintext;
-
-  const handleRegenerate = async () => {
-    if (regenerating) return;
-    setRegenerating(true);
-    try {
-      const data = await regenerateUserKey(item.id, useCustom ? trimmedInput : undefined);
-      onAfterRegenerate(data.items, data.key);
-      setConfirmOpen(false);
-      setRevealOpen(false);
-      toast.success(useCustom ? "已替换为自定义密钥，旧密钥已失效" : "已生成新密钥，旧密钥已失效");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重置密钥失败");
-    } finally {
-      setRegenerating(false);
-    }
-  };
-
   return (
-    <>
     <tr className="border-b border-stone-100 align-middle text-sm even:bg-stone-50/40 hover:bg-stone-50">
       <td className="px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium text-stone-800">{item.name}</span>
-          <Badge
-            variant={item.account_tier === "premium" ? "default" : "secondary"}
-            className={cn(
-              "shrink-0 rounded-md px-1.5 py-0 text-[10px]",
-              item.account_tier === "premium" ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-600",
-            )}
-          >
-            {accountTierLabel(item.account_tier)}
-          </Badge>
+          <span className="truncate font-medium text-stone-800">{item.username}</span>
+          {item.account_tier === "premium" ? (
+            <Badge variant="secondary" className="shrink-0 rounded-md bg-stone-950 px-1.5 py-0 text-[10px] text-white hover:bg-stone-800">
+              高级
+            </Badge>
+          ) : null}
         </div>
-        <div className="mt-0.5 font-data text-[11px] text-stone-400">ID {item.id}</div>
       </td>
       <td className="px-4 py-3">
-        <Badge variant={item.enabled ? "success" : "secondary"} className="rounded-md">
-          {item.enabled ? "已启用" : "已禁用"}
-        </Badge>
+        {item.enabled ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            已启用
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs text-stone-400">
+            <span className="size-1.5 rounded-full bg-stone-300" />
+            已禁用
+          </span>
+        )}
       </td>
       <td className="px-4 py-3">
         <QuotaGroupSummary kinds={IMAGE_QUOTA_KINDS} item={item} />
@@ -1100,77 +1053,6 @@ function KeyRow({
       <td className="px-4 py-3 font-data text-xs text-stone-500">{formatDateTime(item.last_used_at)}</td>
       <td className="px-4 py-3">
         <div className="flex items-center justify-end gap-0.5 text-stone-500">
-          <Popover
-            open={revealOpen}
-            onOpenChange={(next) => {
-              setRevealOpen(next);
-              if (next) void loadPlaintext();
-              // 关闭分支故意不清 keyInput / plaintext / revealError：
-              // 点"确认替换"时，pointerDown 先到达 Popover 的 onPointerDownOutside（Dialog 是另一个 portal），
-              // 这里若清掉 keyInput，紧接着的 click 会跑到带空 keyInput 的新闭包，
-              // 请求体 key="" 让后端走自动生成分支。下次打开 Popover 时 loadPlaintext 会重写这几个状态。
-            }}
-          >
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="cursor-pointer rounded-md p-1.5 transition hover:bg-stone-100 hover:text-stone-800 disabled:opacity-50"
-                disabled={pending}
-                title="查看密钥"
-              >
-                <Eye className="size-4" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-[320px] space-y-3 text-sm">
-              <div className="text-xs font-medium text-stone-500">{item.name} · 当前密钥</div>
-              {revealLoading ? (
-                <div className="flex items-center gap-2 text-stone-500">
-                  <LoaderCircle className="size-4 animate-spin" />
-                  正在读取…
-                </div>
-              ) : (
-                <>
-                  {!plaintext && revealError ? (
-                    <p className="text-xs leading-5 text-stone-600">{revealError}</p>
-                  ) : null}
-                  <Input
-                    value={keyInput}
-                    onChange={(event) => setKeyInput(event.target.value)}
-                    placeholder={plaintext ? "" : "留空则自动生成新密钥"}
-                    className="h-9 rounded-lg border-stone-200 bg-white font-mono text-[12px]"
-                  />
-                  <div className="flex items-center justify-end gap-2">
-                    {plaintext ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 rounded-lg border-stone-200 bg-white"
-                        onClick={() => void copyToClipboard(keyInput || plaintext)}
-                      >
-                        <Copy className="size-3.5" />
-                        复制
-                      </Button>
-                    ) : null}
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 rounded-lg bg-stone-950 text-white hover:bg-stone-800"
-                      onClick={() => setConfirmOpen(true)}
-                      disabled={regenerating}
-                    >
-                      {regenerating ? (
-                        <LoaderCircle className="size-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="size-3.5" />
-                      )}
-                      {useCustom ? "替换为该密钥" : "重置"}
-                    </Button>
-                  </div>
-                </>
-              )}
-            </PopoverContent>
-          </Popover>
           <button
             type="button"
             className="cursor-pointer rounded-md p-1.5 transition hover:bg-stone-100 hover:text-stone-800 disabled:opacity-50"
@@ -1201,46 +1083,6 @@ function KeyRow({
         </div>
       </td>
     </tr>
-    <Dialog open={confirmOpen} onOpenChange={(open) => (!open && !regenerating ? setConfirmOpen(false) : null)}>
-      <DialogContent className="rounded-2xl p-6 sm:max-w-[440px]">
-        <DialogHeader className="gap-2">
-          <DialogTitle>{useCustom ? "替换为自定义密钥" : "重置密钥"}</DialogTitle>
-          <DialogDescription className="text-sm leading-6">
-            {useCustom ? (
-              <>
-                确认把「{item.name}」的密钥替换为下面这个值吗？旧密钥会立即失效。
-                <span className="mt-3 block rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 font-mono text-[12px] break-all text-stone-800">
-                  {trimmedInput}
-                </span>
-              </>
-            ) : (
-              <>确认重置「{item.name}」的密钥吗？旧密钥会立即失效，使用方需要更换为新密钥。</>
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="secondary"
-            className="h-10 rounded-xl bg-stone-100 px-5 text-stone-700 hover:bg-stone-200"
-            onClick={() => setConfirmOpen(false)}
-            disabled={regenerating}
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            className="h-10 rounded-xl bg-stone-950 px-5 text-white hover:bg-stone-800"
-            onClick={() => void handleRegenerate()}
-            disabled={regenerating}
-          >
-            {regenerating ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-            {useCustom ? "确认替换" : "确认重置"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    </>
   );
 }
 

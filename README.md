@@ -68,6 +68,16 @@ bun install
 bun run dev
 ```
 
+### 前端 API 地址
+
+前端默认在开发环境连接 `http://127.0.0.1:8000`，生产环境请显式设置 `NEXT_PUBLIC_API_URL`，例如：
+
+```bash
+NEXT_PUBLIC_API_URL=https://api.example.com
+```
+
+如果你把前端和后端放在不同域名，这是必须配置的，不然前端会找不到后端接口。
+
 ### 存储后端配置
 
 支持通过环境变量 `STORAGE_BACKEND` 切换存储方式：
@@ -120,8 +130,7 @@ environment:
 - 遇到图片生成 429 / `rate_limit_exceeded` / `usage_limit_reached` 时会标记该账号为限流，并按上游 reset header 自动恢复
 - 定时检查限流账号并自动刷新
 - 支持搜索、筛选、批量刷新、导出、手动编辑和清理账号
-- 支持四种导入方式：本地 CPA JSON 文件导入、远程 CPA 服务器导入、`sub2api` 服务器导入、`access_token` 直接导入
-- 支持在设置页配置 `sub2api` 服务器，筛选并批量导入其中的 OpenAI OAuth 账号
+- 支持两种导入方式：`access_token` 直接导入、`session` JSON 导入
 
 ### 注册机
 

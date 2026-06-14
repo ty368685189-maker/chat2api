@@ -24,6 +24,8 @@ class GitStorageBackend(StorageBackend):
         auth_keys_file_path: str = "auth_keys.json",
         gallery_file_path: str = "gallery.json",
         chat_conversations_file_path: str = "chat_conversations.json",
+        users_file_path: str = "users.json",
+        invite_codes_file_path: str = "invite_codes.json",
         local_cache_dir: Path | None = None,
     ):
         self.repo_url = repo_url
@@ -33,6 +35,8 @@ class GitStorageBackend(StorageBackend):
         self.auth_keys_file_path = auth_keys_file_path
         self.gallery_file_path = gallery_file_path
         self.chat_conversations_file_path = chat_conversations_file_path
+        self.users_file_path = users_file_path
+        self.invite_codes_file_path = invite_codes_file_path
         
         # 本地缓存目录
         if local_cache_dir is None:
@@ -149,6 +153,34 @@ class GitStorageBackend(StorageBackend):
             self._save_json_file(self.chat_conversations_file_path, items, "Update chat conversations")
         except Exception as e:
             print(f"[git-storage] save chat_conversations failed: {e}")
+            raise e
+
+    def load_users(self) -> list[dict[str, Any]]:
+        try:
+            return self._load_json_file(self.users_file_path)
+        except Exception as e:
+            print(f"[git-storage] load users failed: {e}")
+            raise
+
+    def save_users(self, items: list[dict[str, Any]]) -> None:
+        try:
+            self._save_json_file(self.users_file_path, items, "Update users")
+        except Exception as e:
+            print(f"[git-storage] save users failed: {e}")
+            raise e
+
+    def load_invite_codes(self) -> list[dict[str, Any]]:
+        try:
+            return self._load_json_file(self.invite_codes_file_path)
+        except Exception as e:
+            print(f"[git-storage] load invite_codes failed: {e}")
+            raise
+
+    def save_invite_codes(self, items: list[dict[str, Any]]) -> None:
+        try:
+            self._save_json_file(self.invite_codes_file_path, items, "Update invite codes")
+        except Exception as e:
+            print(f"[git-storage] save invite_codes failed: {e}")
             raise e
 
     def _load_json_file(self, file_path: str) -> list[dict[str, Any]]:

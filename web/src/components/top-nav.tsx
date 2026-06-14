@@ -19,7 +19,8 @@ const adminNavItems = [
   { href: "/image-manager", label: "图片管理" },
   { href: "/logs", label: "日志管理" },
   { href: "/settings", label: "设置" },
-  { href: "/keys", label: "用户密钥" },
+  { href: "/users", label: "用户管理" },
+  { href: "/invites", label: "邀请码" },
 ];
 
 const userNavItems = [

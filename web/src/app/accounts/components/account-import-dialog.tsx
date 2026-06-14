@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent } from "react";
 import {
   ArrowLeft,
@@ -8,10 +7,8 @@ import {
   ExternalLink,
   FileJson,
   FileText,
-  Files,
   KeyRound,
   LoaderCircle,
-  ServerCog,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,22 +24,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { createAccounts, type Account, type AccountImportRecord } from "@/lib/api";
+import { createAccounts, type Account } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type ImportMethod = "menu" | "token" | "session" | "cpa";
+type ImportMethod = "menu" | "token" | "session";
 type AccountSourceType = "web" | "codex";
 
 type AccountImportDialogProps = {
   disabled?: boolean;
   onImported: (items: Account[]) => void;
-};
-
-type PendingCpaImport = {
-  tokens: string[];
-  records: AccountImportRecord[];
-  parsedFileCount: number;
-  errorCount: number;
 };
 
 const sessionUrl = "https://chatgpt.com/api/auth/session";
@@ -56,12 +46,6 @@ function splitTokens(value: string) {
 
 function getSessionAccessToken(value: unknown) {
   const token = (value as { accessToken?: unknown })?.accessToken;
-  return typeof token === "string" ? token.trim() : "";
-}
-
-function getCpaAccessToken(value: unknown) {
-  const payload = value as { access_token?: unknown; accessToken?: unknown };
-  const token = payload?.access_token ?? payload?.accessToken;
   return typeof token === "string" ? token.trim() : "";
 }
 
@@ -107,26 +91,19 @@ function MethodCard({
 }
 
 export function AccountImportDialog({ disabled, onImported }: AccountImportDialogProps) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<ImportMethod>("menu");
   const [tokenInput, setTokenInput] = useState("");
   const [sessionInput, setSessionInput] = useState("");
   const [sourceType, setSourceType] = useState<AccountSourceType>("web");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [pendingCpaImport, setPendingCpaImport] = useState<PendingCpaImport | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-
   const txtInputRef = useRef<HTMLInputElement | null>(null);
-  const cpaInputRef = useRef<HTMLInputElement | null>(null);
 
   const resetState = () => {
     setMethod("menu");
     setTokenInput("");
     setSessionInput("");
     setSourceType("web");
-    setPendingCpaImport(null);
-    setConfirmOpen(false);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -140,19 +117,17 @@ export function AccountImportDialog({ disabled, onImported }: AccountImportDialo
     tokens: string[],
     successText?: string,
     overrideSourceType?: AccountSourceType,
-    accountRecords: AccountImportRecord[] = [],
   ) => {
     const normalizedTokens = tokens.map((item) => item.trim()).filter(Boolean);
-    const normalizedRecords = accountRecords.filter((item) => getCpaAccessToken(item));
 
-    if (normalizedTokens.length === 0 && normalizedRecords.length === 0) {
+    if (normalizedTokens.length === 0) {
       toast.error("请先提供至少一个可用 Token");
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const data = await createAccounts(normalizedTokens, overrideSourceType ?? sourceType, normalizedRecords);
+      const data = await createAccounts(normalizedTokens, overrideSourceType ?? sourceType);
       onImported(data.items);
       setOpen(false);
       resetState();
@@ -225,56 +200,6 @@ export function AccountImportDialog({ disabled, onImported }: AccountImportDialo
       await submitTokens([token], "Session JSON 导入完成", "web");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Session JSON 解析失败";
-      toast.error(message);
-    }
-  };
-
-  const handleCpaSelected = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
-
-    if (files.length === 0) {
-      return;
-    }
-
-    try {
-      const results = await Promise.all(
-        files.map(async (file) => {
-          const raw = await readFileAsText(file);
-          const parsed = JSON.parse(raw) as unknown;
-          const token = getCpaAccessToken(parsed);
-          const record =
-            parsed && typeof parsed === "object"
-              ? ({ ...(parsed as Record<string, unknown>), cpa_file_name: file.name } as AccountImportRecord)
-              : null;
-          return {
-            token,
-            record,
-          };
-        }),
-      );
-
-      const tokens = results.map((item) => item.token).filter((item): item is string => Boolean(item));
-      const records = results
-        .map((item) => item.record)
-        .filter((item): item is AccountImportRecord => Boolean(item && getCpaAccessToken(item)));
-      const parsedFileCount = records.length;
-      const errorCount = results.length - parsedFileCount;
-
-      if (parsedFileCount === 0) {
-        toast.error("这些 CPA JSON 文件里没有读取到可用 access_token");
-        return;
-      }
-
-      setPendingCpaImport({
-        tokens,
-        records,
-        parsedFileCount,
-        errorCount,
-      });
-      setConfirmOpen(true);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "读取 CPA JSON 文件失败";
       toast.error(message);
     }
   };
@@ -407,52 +332,6 @@ export function AccountImportDialog({ disabled, onImported }: AccountImportDialo
       );
     }
 
-    if (method === "cpa") {
-      return (
-        <div className="space-y-4">
-          <button
-            type="button"
-            onClick={() => setMethod("menu")}
-            className="inline-flex items-center gap-1 text-sm text-stone-500 transition hover:text-stone-800"
-          >
-            <ArrowLeft className="size-4" />
-            返回导入方式
-          </button>
-          <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-5">
-            <div className="space-y-2">
-              <div className="text-sm font-medium text-stone-800">多选本地 CPA JSON 文件</div>
-              <div className="text-sm leading-6 text-stone-500">
-                每个文件应为一个 JSON 对象。系统会保留 `access_token`、`refresh_token`、`id_token` 等凭据字段。
-              </div>
-            </div>
-            <Button
-              type="button"
-              className="mt-4 rounded-xl bg-stone-950 text-white hover:bg-stone-800"
-              onClick={() => cpaInputRef.current?.click()}
-              disabled={isSubmitting}
-            >
-              <Files className="size-4" />
-              选择多个 JSON 文件
-            </Button>
-          </div>
-          <input
-            ref={cpaInputRef}
-            type="file"
-            accept=".json,application/json"
-            multiple
-            className="hidden"
-            onChange={(event) => void handleCpaSelected(event)}
-          />
-          {pendingCpaImport ? (
-            <div className="rounded-2xl border border-stone-200 bg-white p-4 text-sm leading-6 text-stone-600">
-              最近一次读取到 {pendingCpaImport.parsedFileCount} 个 Token
-              {pendingCpaImport.errorCount > 0 ? `，另有 ${pendingCpaImport.errorCount} 个文件未提取成功` : ""}。
-            </div>
-          ) : null}
-        </div>
-      );
-    }
-
     return (
       <div className="space-y-3">
         <MethodCard
@@ -466,32 +345,6 @@ export function AccountImportDialog({ disabled, onImported }: AccountImportDialo
           description="从 chatgpt.com 的 session 接口复制完整 JSON，自动提取 accessToken。"
           icon={FileJson}
           onClick={() => setMethod("session")}
-        />
-        <MethodCard
-          title="导入 CPA JSON 文件"
-          description="支持一次多选多个本地 JSON 文件，逐个读取对象里的 access_token 后导入。"
-          icon={Files}
-          onClick={() => setMethod("cpa")}
-        />
-        <MethodCard
-          title="从远程 CPA 服务器导入"
-          description="前往设置页面配置远程 CPA 服务器后再执行导入。"
-          icon={Files}
-          onClick={() => {
-            setOpen(false);
-            resetState();
-            router.push("/settings");
-          }}
-        />
-        <MethodCard
-          title="从 Sub2API 服务器导入"
-          description="前往设置页面配置 Sub2API 服务器，再选择其中的 OpenAI 账号导入。"
-          icon={ServerCog}
-          onClick={() => {
-            setOpen(false);
-            resetState();
-            router.push("/settings");
-          }}
         />
       </div>
     );
@@ -517,18 +370,14 @@ export function AccountImportDialog({ disabled, onImported }: AccountImportDialo
                 ? "导入账户"
                 : method === "token"
                   ? "导入 Access Token"
-                  : method === "session"
-                    ? "导入 Session JSON"
-                    : "导入 CPA JSON"}
+                  : "导入 Session JSON"}
             </DialogTitle>
             <DialogDescription className="text-sm leading-6">
               {method === "menu"
                 ? "选择一种导入方式。导入成功后会自动拉取邮箱、类型和额度。"
                 : method === "token"
                   ? "支持手动粘贴或从 TXT 文件导入，一行一个 Token。"
-                  : method === "session"
-                    ? "粘贴完整 Session JSON，系统会自动提取 accessToken。"
-                    : "支持一次读取多个本地 JSON 文件，并在提交前做数量确认。"}
+                  : "粘贴完整 Session JSON，系统会自动提取 accessToken。"}
             </DialogDescription>
           </DialogHeader>
 
@@ -563,59 +412,6 @@ export function AccountImportDialog({ disabled, onImported }: AccountImportDialo
                 导入 JSON
               </Button>
             ) : null}
-            {method === "cpa" ? (
-              <Button
-                className={cn(
-                  "h-10 rounded-xl bg-stone-950 px-5 text-white hover:bg-stone-800",
-                  !pendingCpaImport ? "hidden" : "",
-                )}
-                onClick={() => setConfirmOpen(true)}
-                disabled={footerDisabled || !pendingCpaImport}
-              >
-                查看导入确认
-              </Button>
-            ) : null}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="rounded-2xl p-6">
-          <DialogHeader className="gap-2">
-            <DialogTitle>确认导入 CPA Token</DialogTitle>
-            <DialogDescription className="text-sm leading-6">
-              {pendingCpaImport
-                ? `确认识别到 ${pendingCpaImport.parsedFileCount} 个账号，是否确认导入？`
-                : "尚未读取到可导入的账号。"}
-              {pendingCpaImport?.errorCount
-                ? `，另有 ${pendingCpaImport.errorCount} 个文件未提取成功。`
-                : "。"}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="pt-2">
-            <Button
-              variant="secondary"
-              className="h-10 rounded-xl bg-stone-100 px-5 text-stone-700 hover:bg-stone-200"
-              onClick={() => setConfirmOpen(false)}
-              disabled={isSubmitting}
-            >
-              返回
-            </Button>
-            <Button
-              className="h-10 rounded-xl bg-stone-950 px-5 text-white hover:bg-stone-800"
-              onClick={() =>
-                void submitTokens(
-                  pendingCpaImport?.tokens ?? [],
-                  "CPA JSON 导入完成",
-                  "web",
-                  pendingCpaImport?.records ?? [],
-                )
-              }
-              disabled={isSubmitting || !pendingCpaImport}
-            >
-              {isSubmitting ? <LoaderCircle className="size-4 animate-spin" /> : null}
-              确认导入
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

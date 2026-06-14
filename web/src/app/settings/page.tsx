@@ -6,10 +6,7 @@ import { LoaderCircle } from "lucide-react";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 
 import { BackupSettingsCard } from "./components/backup-settings-card";
-import { CPAPoolDialog } from "./components/cpa-pool-dialog";
-import { CPAPoolsCard } from "./components/cpa-pools-card";
 import { FloatingSaveBar } from "./components/floating-save-bar";
-import { ImportBrowserDialog } from "./components/import-browser-dialog";
 import { Section } from "./components/section";
 import { SettingsHeader } from "./components/settings-header";
 import { SettingsTOC, type TOCItem } from "./components/settings-toc";
@@ -21,7 +18,6 @@ import {
   NetworkSection,
   SecuritySection,
 } from "./components/settings-sections";
-import { Sub2APIConnections } from "./components/sub2api-connections";
 import { useSettingsStore } from "./store";
 
 /**
@@ -37,16 +33,12 @@ const SECTIONS: Array<TOCItem & { description: string }> = [
   { id: "ai-review", label: "AI 审核", description: "用一个独立模型对用户提示词做合规判断，命中即拒绝。" },
   { id: "logs", label: "日志", description: "控制台输出级别。debug 仅排查问题时打开。" },
   { id: "backup", label: "备份", description: "Cloudflare R2 自动备份配置、立即备份与历史备份列表。" },
-  { id: "cpa", label: "CPA 号池", description: "外部 CPA 接入，支持远程账号选择性导入到本地号池。" },
-  { id: "sub2api", label: "sub2api", description: "把已有的 OpenAI 兼容服务串成 sub2api 多节点上游。" },
 ];
 
 function SettingsDataController() {
   const didLoadRef = useRef(false);
   const initialize = useSettingsStore((state) => state.initialize);
-  const loadPools = useSettingsStore((state) => state.loadPools);
   const loadBackups = useSettingsStore((state) => state.loadBackups);
-  const pools = useSettingsStore((state) => state.pools);
   const backupState = useSettingsStore((state) => state.backupState);
 
   useEffect(() => {
@@ -54,18 +46,6 @@ function SettingsDataController() {
     didLoadRef.current = true;
     void initialize();
   }, [initialize]);
-
-  useEffect(() => {
-    const hasRunningJobs = pools.some((pool) => {
-      const status = pool.import_job?.status;
-      return status === "pending" || status === "running";
-    });
-    if (!hasRunningJobs) return;
-    const timer = window.setInterval(() => {
-      void loadPools(true);
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [loadPools, pools]);
 
   useEffect(() => {
     if (!backupState?.running) return;
@@ -99,10 +79,6 @@ function SectionBody({ id }: { id: string }) {
       return <LogSection />;
     case "backup":
       return <BackupSettingsCard />;
-    case "cpa":
-      return <CPAPoolsCard />;
-    case "sub2api":
-      return <Sub2APIConnections />;
     default:
       return null;
   }
@@ -128,9 +104,6 @@ function SettingsPageContent() {
         </main>
         <SettingsTOC items={tocItems} />
       </div>
-
-      <CPAPoolDialog />
-      <ImportBrowserDialog />
       <FloatingSaveBar />
     </>
   );

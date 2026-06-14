@@ -29,17 +29,6 @@ const nextConfig: NextConfig = {
     typescript: {
         ignoreBuildErrors: true,
     },
-    async rewrites() {
-        if (process.env.NODE_ENV !== 'development') {
-            return []
-        }
-        const backend = process.env.NEXT_PUBLIC_DEV_BACKEND || 'http://127.0.0.1:8000'
-        return [
-            { source: '/api/:path*', destination: `${backend}/api/:path*` },
-            { source: '/v1/:path*', destination: `${backend}/v1/:path*` },
-            { source: '/images/:path*', destination: `${backend}/images/:path*` },
-        ]
-    },
 }
 
 export default nextConfig

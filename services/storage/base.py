@@ -45,6 +45,22 @@ class StorageBackend(ABC):
         """保存所有聊天会话；默认 noop，子类按需覆盖。"""
         return None
 
+    def load_users(self) -> list[dict[str, Any]]:
+        """加载所有注册用户"""
+        return []
+
+    def save_users(self, items: list[dict[str, Any]]) -> None:
+        """保存所有注册用户"""
+        return None
+
+    def load_invite_codes(self) -> list[dict[str, Any]]:
+        """加载所有邀请码"""
+        return []
+
+    def save_invite_codes(self, items: list[dict[str, Any]]) -> None:
+        """保存所有邀请码"""
+        return None
+
     @abstractmethod
     def health_check(self) -> dict[str, Any]:
         """健康检查，返回存储后端状态"""

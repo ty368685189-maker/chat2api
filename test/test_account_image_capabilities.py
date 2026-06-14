@@ -10,8 +10,6 @@ os.environ.setdefault("CHATGPT2API_AUTH_KEY", "test-auth")
 
 from services.account_service import AccountService
 from services.auth_service import AuthService
-from services.cpa_service import _account_payload_from_auth_file
-from services.sub2api_service import _account_payload_from_remote
 from services.storage.json_storage import JSONStorageBackend
 from utils.helper import anonymize_token
 
@@ -114,53 +112,6 @@ class AccountCapabilityTests(unittest.TestCase):
             self.assertEqual(account["id_token"], "id-1")
             self.assertEqual(account["account_id"], "acc-1")
             self.assertEqual(account["type"], "Plus")
-
-    def test_cpa_auth_file_payload_preserves_codex_oauth_fields(self) -> None:
-        payload = _account_payload_from_auth_file(
-            {
-                "type": "codex",
-                "access_token": "token-1",
-                "refresh_token": "rt-1",
-                "id_token": "id-1",
-                "account_id": "acc-1",
-                "email": "a@example.com",
-            },
-            "codex-account.json",
-        )
-
-        self.assertIsNotNone(payload)
-        self.assertEqual(payload["access_token"], "token-1")
-        self.assertEqual(payload["refresh_token"], "rt-1")
-        self.assertEqual(payload["id_token"], "id-1")
-        self.assertEqual(payload["account_id"], "acc-1")
-        self.assertEqual(payload["source_type"], "codex")
-        self.assertEqual(payload["cpa_file_name"], "codex-account.json")
-
-    def test_sub2api_account_payload_preserves_credentials(self) -> None:
-        payload = _account_payload_from_remote(
-            {
-                "id": 42,
-                "name": "a@example.com",
-                "platform": "openai",
-                "type": "oauth",
-                "credentials": {
-                    "access_token": "token-1",
-                    "refresh_token": "rt-1",
-                    "id_token": "id-1",
-                    "chatgpt_account_id": "acc-1",
-                    "plan_type": "team",
-                },
-            },
-            "42",
-        )
-
-        self.assertEqual(payload["access_token"], "token-1")
-        self.assertEqual(payload["refresh_token"], "rt-1")
-        self.assertEqual(payload["id_token"], "id-1")
-        self.assertEqual(payload["chatgpt_account_id"], "acc-1")
-        self.assertEqual(payload["source_type"], "codex")
-        self.assertEqual(payload["plan_type"], "team")
-        self.assertEqual(payload["sub2api_account_id"], "42")
 
     def test_mark_image_result_does_not_consume_unknown_quota(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

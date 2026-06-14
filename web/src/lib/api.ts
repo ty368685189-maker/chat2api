@@ -94,8 +94,6 @@ export type SettingsConfig = {
 export type BackupInclude = {
   config: boolean;
   register: boolean;
-  cpa: boolean;
-  sub2api: boolean;
   logs: boolean;
   image_tasks: boolean;
   accounts_snapshot: boolean;
@@ -236,6 +234,7 @@ export type LoginResponse = {
 
 export type UserKey = {
   id: string;
+  username: string;
   name: string;
   role: "user";
   enabled: boolean;
@@ -353,6 +352,22 @@ export async function login(authKey: string) {
     headers: {
       Authorization: `Bearer ${normalizedAuthKey}`,
     },
+    redirectOnUnauthorized: false,
+  });
+}
+
+export async function loginWithPassword(username: string, password: string) {
+  return httpRequest<{ data: { bound_raw_key: string } }>("/api/auth/login", {
+    method: "POST",
+    body: { username, password },
+    redirectOnUnauthorized: false,
+  });
+}
+
+export async function registerUser(username: string, password: string, inviteCode: string) {
+  return httpRequest<{ data: { bound_raw_key: string } }>("/api/auth/register", {
+    method: "POST",
+    body: { username, password, invite_code: inviteCode },
     redirectOnUnauthorized: false,
   });
 }
@@ -653,17 +668,17 @@ export async function deleteSystemLogs(ids: string[]) {
   });
 }
 
-export async function fetchUserKeys() {
-  return httpRequest<{ items: UserKey[] }>("/api/auth/users");
+export async function fetchAdminUsers() {
+  return httpRequest<{ data: UserKey[] }>("/api/admin/users");
 }
 
 export async function fetchMyIdentity() {
   return httpRequest<{ identity: AuthIdentity }>("/api/auth/me");
 }
 
-export type UserKeyCreatePayload = {
-  name?: string;
-  key?: string;
+export type AdminUserCreatePayload = {
+  username?: string;
+  password?: string;
   account_tier?: AccountTier;
   image_daily_quota?: number;
   image_daily_unlimited?: boolean;
@@ -678,6 +693,29 @@ export type UserKeyCreatePayload = {
   chat_total_quota?: number;
   chat_total_unlimited?: boolean;
 };
+
+export async function createAdminUser(payload: AdminUserCreatePayload) {
+  return httpRequest<{ ok: boolean; data: { id: string; username: string; bound_raw_key: string } }>("/api/admin/users", {
+    method: "POST",
+    body: {
+      username: payload.username ?? "",
+      password: payload.password ?? "",
+      account_tier: payload.account_tier ?? "free",
+      image_daily_quota: Math.max(0, Number(payload.image_daily_quota ?? 0) || 0),
+      image_daily_unlimited: payload.image_daily_unlimited ?? true,
+      image_monthly_quota: Math.max(0, Number(payload.image_monthly_quota ?? 0) || 0),
+      image_monthly_unlimited: payload.image_monthly_unlimited ?? true,
+      image_total_quota: Math.max(0, Number(payload.image_total_quota ?? 0) || 0),
+      image_total_unlimited: Boolean(payload.image_total_unlimited),
+      chat_daily_quota: Math.max(0, Number(payload.chat_daily_quota ?? 0) || 0),
+      chat_daily_unlimited: payload.chat_daily_unlimited ?? true,
+      chat_monthly_quota: Math.max(0, Number(payload.chat_monthly_quota ?? 0) || 0),
+      chat_monthly_unlimited: payload.chat_monthly_unlimited ?? true,
+      chat_total_quota: Math.max(0, Number(payload.chat_total_quota ?? 0) || 0),
+      chat_total_unlimited: payload.chat_total_unlimited ?? true,
+    },
+  });
+}
 
 export type UserKeyUpdatePayload = {
   enabled?: boolean;
@@ -704,51 +742,62 @@ export type UserKeyUpdatePayload = {
   reset_chat_total_used?: boolean;
 };
 
-export async function createUserKey(payload: UserKeyCreatePayload) {
-  return httpRequest<{ item: UserKey; key: string; items: UserKey[] }>("/api/auth/users", {
-    method: "POST",
-    body: {
-      name: payload.name ?? "",
-      ...(payload.key ? { key: payload.key } : {}),
-      account_tier: payload.account_tier ?? "free",
-      image_daily_quota: Math.max(0, Number(payload.image_daily_quota ?? 0) || 0),
-      image_daily_unlimited: payload.image_daily_unlimited ?? true,
-      image_monthly_quota: Math.max(0, Number(payload.image_monthly_quota ?? 0) || 0),
-      image_monthly_unlimited: payload.image_monthly_unlimited ?? true,
-      image_total_quota: Math.max(0, Number(payload.image_total_quota ?? 0) || 0),
-      image_total_unlimited: Boolean(payload.image_total_unlimited),
-      chat_daily_quota: Math.max(0, Number(payload.chat_daily_quota ?? 0) || 0),
-      chat_daily_unlimited: payload.chat_daily_unlimited ?? true,
-      chat_monthly_quota: Math.max(0, Number(payload.chat_monthly_quota ?? 0) || 0),
-      chat_monthly_unlimited: payload.chat_monthly_unlimited ?? true,
-      chat_total_quota: Math.max(0, Number(payload.chat_total_quota ?? 0) || 0),
-      chat_total_unlimited: payload.chat_total_unlimited ?? true,
-    },
-  });
-}
-
-export async function updateUserKey(keyId: string, updates: UserKeyUpdatePayload) {
-  return httpRequest<{ item: UserKey; items: UserKey[] }>(`/api/auth/users/${keyId}`, {
-    method: "POST",
-    body: updates,
-  });
-}
-
-export async function deleteUserKey(keyId: string) {
-  return httpRequest<{ items: UserKey[] }>(`/api/auth/users/${keyId}`, {
+export async function deleteAdminUser(userId: string) {
+  return httpRequest<{ ok: boolean }>(`/api/admin/users/${userId}`, {
     method: "DELETE",
   });
 }
 
-export async function fetchUserKeyPlaintext(keyId: string) {
-  return httpRequest<{ key: string; key_visible: boolean }>(`/api/auth/users/${keyId}/key`);
+export async function updateAdminUserPassword(userId: string, newPassword: string) {
+  return httpRequest<{ ok: boolean }>(`/api/admin/users/${userId}/password`, {
+    method: "PUT",
+    body: { new_password: newPassword },
+  });
 }
 
-export async function regenerateUserKey(keyId: string, customKey?: string) {
-  return httpRequest<{ item: UserKey; key: string; items: UserKey[] }>(
-    `/api/auth/users/${keyId}/regenerate`,
-    { method: "POST", body: { key: customKey ?? "" } },
-  );
+export async function updateAdminUserQuotas(userId: string, updates: UserKeyUpdatePayload) {
+  return httpRequest<{ ok: boolean; data: UserKey }>(`/api/admin/users/${userId}/quotas`, {
+    method: "PUT",
+    body: updates,
+  });
+}
+
+export type InviteCode = {
+  id: string;
+  code: string;
+  created_at: string;
+  max_uses: number;
+  used_count: number;
+  account_tier: AccountTier;
+  image_daily_quota: number;
+  image_daily_unlimited: boolean;
+  image_monthly_quota: number;
+  image_monthly_unlimited: boolean;
+  image_total_quota: number;
+  image_total_unlimited: boolean;
+  chat_daily_quota: number;
+  chat_daily_unlimited: boolean;
+  chat_monthly_quota: number;
+  chat_monthly_unlimited: boolean;
+  chat_total_quota: number;
+  chat_total_unlimited: boolean;
+};
+
+export async function fetchAdminInvites() {
+  return httpRequest<{ data: InviteCode[] }>("/api/admin/invites");
+}
+
+export async function createAdminInvites(payload: Partial<InviteCode> & { count: number }) {
+  return httpRequest<{ data: InviteCode[] }>("/api/admin/invites", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteAdminInvite(codeId: string) {
+  return httpRequest<{ ok: boolean }>(`/api/admin/invites/${codeId}`, {
+    method: "DELETE",
+  });
 }
 
 export async function fetchRegisterConfig() {
@@ -776,172 +825,6 @@ export async function resetRegister() {
 
 export async function repairAbnormalAccounts() {
   return httpRequest<{ register: RegisterConfig }>("/api/register/repair-abnormal", { method: "POST" });
-}
-
-// ── CPA (CLIProxyAPI) ──────────────────────────────────────────────
-
-export type CPAPool = {
-  id: string;
-  name: string;
-  base_url: string;
-  import_job?: CPAImportJob | null;
-};
-
-export type CPARemoteFile = {
-  name: string;
-  email: string;
-};
-
-export type CPAImportJob = {
-  job_id: string;
-  status: "pending" | "running" | "completed" | "failed";
-  created_at: string;
-  updated_at: string;
-  total: number;
-  completed: number;
-  added: number;
-  skipped: number;
-  refreshed: number;
-  failed: number;
-  errors: Array<{ name: string; error: string }>;
-};
-
-export async function fetchCPAPools() {
-  return httpRequest<{ pools: CPAPool[] }>("/api/cpa/pools");
-}
-
-export async function createCPAPool(pool: { name: string; base_url: string; secret_key: string }) {
-  return httpRequest<{ pool: CPAPool; pools: CPAPool[] }>("/api/cpa/pools", {
-    method: "POST",
-    body: pool,
-  });
-}
-
-export async function updateCPAPool(
-  poolId: string,
-  updates: { name?: string; base_url?: string; secret_key?: string },
-) {
-  return httpRequest<{ pool: CPAPool; pools: CPAPool[] }>(`/api/cpa/pools/${poolId}`, {
-    method: "POST",
-    body: updates,
-  });
-}
-
-export async function deleteCPAPool(poolId: string) {
-  return httpRequest<{ pools: CPAPool[] }>(`/api/cpa/pools/${poolId}`, {
-    method: "DELETE",
-  });
-}
-
-export async function fetchCPAPoolFiles(poolId: string) {
-  return httpRequest<{ pool_id: string; files: CPARemoteFile[] }>(`/api/cpa/pools/${poolId}/files`);
-}
-
-export async function startCPAImport(poolId: string, names: string[]) {
-  return httpRequest<{ import_job: CPAImportJob | null }>(`/api/cpa/pools/${poolId}/import`, {
-    method: "POST",
-    body: { names },
-  });
-}
-
-export async function fetchCPAPoolImportJob(poolId: string) {
-  return httpRequest<{ import_job: CPAImportJob | null }>(`/api/cpa/pools/${poolId}/import`);
-}
-
-// ── Sub2API ────────────────────────────────────────────────────────
-
-export type Sub2APIServer = {
-  id: string;
-  name: string;
-  base_url: string;
-  email: string;
-  has_api_key: boolean;
-  group_id: string;
-  import_job?: CPAImportJob | null;
-};
-
-export type Sub2APIRemoteAccount = {
-  id: string;
-  name: string;
-  email: string;
-  plan_type: string;
-  status: string;
-  expires_at: string;
-  has_refresh_token: boolean;
-};
-
-export type Sub2APIRemoteGroup = {
-  id: string;
-  name: string;
-  description: string;
-  platform: string;
-  status: string;
-  account_count: number;
-  active_account_count: number;
-};
-
-export async function fetchSub2APIServers() {
-  return httpRequest<{ servers: Sub2APIServer[] }>("/api/sub2api/servers");
-}
-
-export async function createSub2APIServer(server: {
-  name: string;
-  base_url: string;
-  email: string;
-  password: string;
-  api_key: string;
-  group_id: string;
-}) {
-  return httpRequest<{ server: Sub2APIServer; servers: Sub2APIServer[] }>("/api/sub2api/servers", {
-    method: "POST",
-    body: server,
-  });
-}
-
-export async function updateSub2APIServer(
-  serverId: string,
-  updates: {
-    name?: string;
-    base_url?: string;
-    email?: string;
-    password?: string;
-    api_key?: string;
-    group_id?: string;
-  },
-) {
-  return httpRequest<{ server: Sub2APIServer; servers: Sub2APIServer[] }>(`/api/sub2api/servers/${serverId}`, {
-    method: "POST",
-    body: updates,
-  });
-}
-
-export async function fetchSub2APIServerGroups(serverId: string) {
-  return httpRequest<{ server_id: string; groups: Sub2APIRemoteGroup[] }>(
-    `/api/sub2api/servers/${serverId}/groups`,
-  );
-}
-
-export async function deleteSub2APIServer(serverId: string) {
-  return httpRequest<{ servers: Sub2APIServer[] }>(`/api/sub2api/servers/${serverId}`, {
-    method: "DELETE",
-  });
-}
-
-export async function fetchSub2APIServerAccounts(serverId: string) {
-  return httpRequest<{ server_id: string; accounts: Sub2APIRemoteAccount[] }>(
-    `/api/sub2api/servers/${serverId}/accounts`,
-  );
-}
-
-export async function startSub2APIImport(serverId: string, accountIds: string[]) {
-  return httpRequest<{ import_job: CPAImportJob | null }>(`/api/sub2api/servers/${serverId}/import`, {
-    method: "POST",
-    body: { account_ids: accountIds },
-  });
-}
-
-export async function fetchSub2APIImportJob(serverId: string) {
-  return httpRequest<{ import_job: CPAImportJob | null }>(`/api/sub2api/servers/${serverId}/import`);
 }
 
 // ── Upstream proxy ────────────────────────────────────────────────

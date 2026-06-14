@@ -1,4 +1,4 @@
-"""Global outbound proxy helpers for upstream ChatGPT and CPA requests."""
+"""Global outbound proxy helpers for upstream ChatGPT requests."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _clean(value: object) -> str:
 
 def _is_valid_proxy_url(url: str) -> bool:
     parsed = urlparse(url)
-    return parsed.scheme in {"http", "https", "socks5", "socks5h"} and bool(parsed.netloc)
+    return parsed.scheme in {"http", "https", "socks4", "socks5", "socks5h"} and bool(parsed.netloc)
 
 
 def test_proxy(url: str, *, timeout: float = 15.0) -> dict:

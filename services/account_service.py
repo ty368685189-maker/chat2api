@@ -431,7 +431,7 @@ class AccountService:
         payload = dict(item)
         payload.pop("accessToken", None)
         payload["access_token"] = access_token
-        # CPA/Codex 导出文件里的 type=codex 是导出格式，不是号池套餐类型。
+        # Codex 导出文件里的 type=codex 是导出格式，不是号池套餐类型。
         if str(payload.get("type") or "").strip().lower() == "codex":
             payload["export_type"] = "codex"
             payload["source_type"] = "codex"

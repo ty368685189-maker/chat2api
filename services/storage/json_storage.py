@@ -16,15 +16,21 @@ class JSONStorageBackend(StorageBackend):
         auth_keys_path: Path | None = None,
         gallery_path: Path | None = None,
         chat_conversations_path: Path | None = None,
+        users_path: Path | None = None,
+        invite_codes_path: Path | None = None,
     ):
         self.file_path = file_path
         self.auth_keys_path = auth_keys_path or file_path.with_name("auth_keys.json")
         self.gallery_path = gallery_path or file_path.with_name("gallery.json")
         self.chat_conversations_path = chat_conversations_path or file_path.with_name("chat_conversations.json")
+        self.users_path = users_path or file_path.with_name("users.json")
+        self.invite_codes_path = invite_codes_path or file_path.with_name("invite_codes.json")
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         self.auth_keys_path.parent.mkdir(parents=True, exist_ok=True)
         self.gallery_path.parent.mkdir(parents=True, exist_ok=True)
         self.chat_conversations_path.parent.mkdir(parents=True, exist_ok=True)
+        self.users_path.parent.mkdir(parents=True, exist_ok=True)
+        self.invite_codes_path.parent.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def _load_json_list(file_path: Path) -> list[dict[str, Any]]:
@@ -85,6 +91,18 @@ class JSONStorageBackend(StorageBackend):
 
     def save_chat_conversations(self, items: list[dict[str, Any]]) -> None:
         self._save_json_list(self.chat_conversations_path, items)
+
+    def load_users(self) -> list[dict[str, Any]]:
+        return self._load_json_list(self.users_path)
+
+    def save_users(self, items: list[dict[str, Any]]) -> None:
+        self._save_json_list(self.users_path, items)
+
+    def load_invite_codes(self) -> list[dict[str, Any]]:
+        return self._load_json_list(self.invite_codes_path)
+
+    def save_invite_codes(self, items: list[dict[str, Any]]) -> None:
+        self._save_json_list(self.invite_codes_path, items)
 
     def health_check(self) -> dict[str, Any]:
         """健康检查"""

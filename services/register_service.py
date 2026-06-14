@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import threading
 import time
@@ -70,25 +71,47 @@ class RegisterService:
 
     def update(self, updates: dict) -> dict:
         with self._lock:
-            self._config = _normalize({**self._config, **updates})
+            next_config = _normalize({**self._config, **updates})
+            previous_config = deepcopy(self._config)
+            previous_openai_config = deepcopy({k: openai_register.config.get(k) for k in ("mail", "proxy", "total", "threads", "fixed_password")})
+            self._config = next_config
             openai_register.config.update({k: self._config[k] for k in ("mail", "proxy", "total", "threads", "fixed_password")})
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self._config = previous_config
+                openai_register.config.update(previous_openai_config)
+                raise
             return self.get()
 
     def start(self) -> dict:
         with self._lock:
             if self._runner and self._runner.is_alive():
+                previous_enabled = self._config["enabled"]
                 self._config["enabled"] = True
-                self._save()
+                try:
+                    self._save()
+                except Exception:
+                    self._config["enabled"] = previous_enabled
+                    raise
                 return self.get()
+            previous_config = deepcopy(self._config)
+            previous_openai_config = deepcopy({k: openai_register.config.get(k) for k in ("mail", "proxy", "total", "threads", "fixed_password")})
             self._config["enabled"] = True
             self._logs = []
             metrics = self._pool_metrics()
             self._config["stats"] = {"job_id": uuid.uuid4().hex, "success": 0, "fail": 0, "done": 0, "running": 0, "threads": self._config["threads"], **metrics, "started_at": _now(), "updated_at": _now()}
             openai_register.config.update({k: self._config[k] for k in ("mail", "proxy", "total", "threads", "fixed_password")})
-            with openai_register.stats_lock:
-                openai_register.stats.update({"done": 0, "success": 0, "fail": 0, "start_time": time.time()})
-            self._save()
+            try:
+                with openai_register.stats_lock:
+                    openai_register.stats.update({"done": 0, "success": 0, "fail": 0, "start_time": time.time()})
+                self._save()
+            except Exception:
+                self._config = previous_config
+                openai_register.config.update(previous_openai_config)
+                with openai_register.stats_lock:
+                    openai_register.stats.update({"done": 0, "success": 0, "fail": 0, "start_time": 0.0})
+                raise
             self._runner = threading.Thread(target=self._run, daemon=True, name="openai-register")
             self._runner.start()
             self._append_log(f"注册任务启动，模式={self._config['mode']}，线程数={self._config['threads']}", "yellow")
@@ -97,9 +120,14 @@ class RegisterService:
     def stop(self) -> dict:
         with self._lock:
             job_kind = str((self._config.get("stats") or {}).get("job_kind") or "")
+            previous_enabled = self._config["enabled"]
             self._config["enabled"] = False
             self._config["stats"]["updated_at"] = _now()
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self._config["enabled"] = previous_enabled
+                raise
             if job_kind == "repair_abnormal":
                 self._append_log("已请求停止异常账号修复，当前账号处理完后停止", "yellow")
             else:
@@ -108,11 +136,18 @@ class RegisterService:
 
     def reset(self) -> dict:
         with self._lock:
+            previous_logs = list(self._logs)
+            previous_stats = deepcopy(self._config["stats"])
             self._logs = []
             self._config["stats"] = {"success": 0, "fail": 0, "done": 0, "running": 0, "threads": self._config["threads"], "elapsed_seconds": 0, "avg_seconds": 0, "success_rate": 0, **self._pool_metrics(), "updated_at": _now()}
             with openai_register.stats_lock:
                 openai_register.stats.update({"done": 0, "success": 0, "fail": 0, "start_time": 0.0})
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self._logs = previous_logs
+                self._config["stats"] = previous_stats
+                raise
             return self.get()
 
     def repair_abnormal_accounts(self) -> dict:

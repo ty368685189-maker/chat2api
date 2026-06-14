@@ -66,8 +66,6 @@ function getFilenameFromContentDisposition(value: string | null) {
 const includeLabels: Array<{ key: keyof BackupInclude; label: string }> = [
   { key: "config", label: "系统配置" },
   { key: "register", label: "注册配置" },
-  { key: "cpa", label: "CPA 配置" },
-  { key: "sub2api", label: "Sub2API 配置" },
   { key: "logs", label: "调度与调用日志" },
   { key: "image_tasks", label: "图片任务记录" },
   { key: "accounts_snapshot", label: "账号快照" },
@@ -247,7 +245,7 @@ export function BackupSettingsCard() {
           <div className="space-y-3 rounded-xl border border-stone-200 bg-white px-4 py-4">
           <div>
             <div className="text-sm font-medium text-stone-800">备份内容</div>
-            <p className="mt-1 text-xs text-stone-500">按组件勾选需要进入备份包的数据。</p>
+            <p className="mt-1 text-xs text-stone-500">按组件勾选需要进入备份包的数据。默认只保留公益站日常会用到的核心数据。</p>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             {includeLabels.map((item) => (

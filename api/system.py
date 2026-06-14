@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from urllib.parse import quote
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -40,6 +41,11 @@ class ProxyTestRequest(BaseModel):
     url: str = ""
 
 
+class ProxyUpdateRequest(BaseModel):
+    enabled: bool | None = None
+    url: str | None = None
+
+
 class ImageDeleteRequest(BaseModel):
     paths: list[str] = []
     start_date: str = ""
@@ -58,6 +64,11 @@ class LogDeleteRequest(BaseModel):
     ids: list[str] = []
 class BackupDeleteRequest(BaseModel):
     key: str = ""
+
+
+def _is_valid_proxy_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme in {"http", "https", "socks4", "socks5", "socks5h"} and bool(parsed.netloc)
 
 
 def create_router(app_version: str) -> APIRouter:
@@ -254,6 +265,23 @@ def create_router(app_version: str) -> APIRouter:
         if not candidate:
             raise HTTPException(status_code=400, detail={"error": "proxy url is required"})
         return {"result": await run_in_threadpool(test_proxy, candidate)}
+
+    @router.get("/api/proxy")
+    async def get_proxy(authorization: str | None = Header(default=None)):
+        require_admin(authorization)
+        return {"proxy": config.get_proxy_state()}
+
+    @router.post("/api/proxy")
+    async def update_proxy(body: ProxyUpdateRequest, authorization: str | None = Header(default=None)):
+        require_admin(authorization)
+        url = str(body.url or "").strip()
+        if body.enabled is False:
+            url = ""
+        elif body.enabled is True and not url:
+            raise HTTPException(status_code=400, detail={"error": "启用代理时必须填写代理地址"})
+        elif url and not _is_valid_proxy_url(url):
+            raise HTTPException(status_code=400, detail={"error": "invalid proxy url"})
+        return {"proxy": config.set_proxy_settings(url)}
 
     @router.get("/api/storage/info")
     async def get_storage_info(authorization: str | None = Header(default=None)):

@@ -18,8 +18,6 @@ BACKUP_STATE_FILE = DATA_DIR / "backup_state.json"
 DEFAULT_BACKUP_INCLUDE = {
     "config": True,
     "register": True,
-    "cpa": True,
-    "sub2api": True,
     "logs": True,
     "image_tasks": True,
     "accounts_snapshot": True,
@@ -98,6 +96,13 @@ def _normalize_auth_key(value: object) -> str:
 
 def _is_invalid_auth_key(value: object) -> bool:
     return _normalize_auth_key(value) == ""
+
+
+def _is_valid_proxy_url(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    return parsed.scheme in {"http", "https", "socks4", "socks5", "socks5h"} and bool(parsed.netloc)
 
 
 def _read_json_object(path: Path, *, name: str) -> dict[str, object]:
@@ -349,9 +354,28 @@ class ConfigStore:
     def get_proxy_settings(self) -> str:
         return str(self.data.get("proxy") or "").strip()
 
+    def set_proxy_settings(self, value: str) -> dict[str, object]:
+        proxy = str(value or "").strip()
+        if proxy and not _is_valid_proxy_url(proxy):
+            raise ValueError("invalid proxy url")
+        self.data["proxy"] = proxy
+        self._save()
+        return {"enabled": bool(proxy), "url": proxy}
+
+    def get_proxy_state(self) -> dict[str, object]:
+        proxy = self.get_proxy_settings()
+        return {"enabled": bool(proxy), "url": proxy}
+
+    def is_valid_proxy_url(self, value: str) -> bool:
+        return _is_valid_proxy_url(str(value or "").strip())
+
     def update(self, data: dict[str, object]) -> dict[str, object]:
         next_data = dict(self.data)
         next_data.update(dict(data or {}))
+        proxy = str(next_data.get("proxy") or "").strip()
+        if proxy and not self.is_valid_proxy_url(proxy):
+            raise ValueError("invalid proxy url")
+        next_data["proxy"] = proxy
         if "backup" in next_data:
             next_data["backup"] = _normalize_backup_settings(next_data.get("backup"))
         next_data.pop("backup_state", None)
